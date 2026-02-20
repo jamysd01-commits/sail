@@ -1,0 +1,1235 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Ocean Route Prototype</title>
+    <style>
+        /* 미니멀리즘 해양 테마 CSS */
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            background-color: #a4d3ee; /* 옅은 하늘색 (Light Sky Blue) */
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden; /* 스크롤 방지 */
+            color: #2c3e50;
+            touch-action: none; /* 모바일 브라우저 기본 스크롤/줌 방지 */
+            user-select: none; /* 텍스트 선택 방지 */
+        }
+
+        #game-container {
+            position: relative; width: 100%; height: 100vh;
+        }
+
+        /* SVG 게임 맵 설정 */
+        #game-svg {
+            width: 100%; height: 100%;
+            display: block;
+        }
+
+        /* HUD (상태창) UI */
+        #hud {
+            position: absolute; top: 20px; left: 20px;
+            background: rgba(15, 20, 25, 0.85);
+            padding: 20px; border-radius: 8px;
+            border: 1px solid #34495e;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            width: 250px;
+            pointer-events: none; /* UI 클릭 방해 금지 */
+            color: #ecf0f1; /* 어두운 배경이므로 텍스트는 밝게 유지 */
+            transform-origin: top left;
+            transition: transform 0.3s;
+            z-index: 10;
+        }
+
+        .hud-row {
+            display: flex; align-items: center; justify-content: space-between;
+            margin-bottom: 12px; font-size: 14px;
+        }
+        
+        .hud-label { font-weight: bold; color: #bdc3c7; width: 60px; }
+        
+        .bar-container {
+            flex-grow: 1; height: 10px; background: #2c3e50;
+            border-radius: 5px; margin: 0 10px; overflow: hidden;
+        }
+        
+        .bar-fill { height: 100%; transition: width 0.1s linear, background-color 0.3s; }
+        #health-fill { background-color: #e74c3c; width: 100%; }
+        #supply-fill { background-color: #f1c40f; width: 100%; }
+        #exp-fill { background-color: #9b59b6; width: 0%; } 
+        
+        .hud-value { width: 40px; text-align: right; font-family: monospace; }
+
+        #warning-box {
+            color: #e74c3c; font-weight: bold; font-size: 13px;
+            text-align: center; min-height: 20px; margin-top: 10px;
+            text-shadow: 0 0 5px rgba(231, 76, 60, 0.5);
+        }
+
+        /* 조작법 안내 UI */
+        #controls {
+            position: absolute; bottom: 20px; left: 50%;
+            transform: translateX(-50%);
+            background: rgba(15, 20, 25, 0.7);
+            padding: 10px 20px; border-radius: 20px;
+            font-size: 13px; color: #95a5a6;
+            letter-spacing: 1px;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .key { color: #f39c12; font-weight: bold; }
+
+        /* 모바일 터치 패드 UI */
+        #mobile-controls {
+            display: none;
+            position: absolute; bottom: 30px; left: 0; width: 100%;
+            padding: 0 20px; box-sizing: border-box;
+            justify-content: space-between;
+            pointer-events: none; 
+            z-index: 40;
+        }
+        .touch-group { display: flex; gap: 15px; pointer-events: auto; }
+        .touch-btn {
+            width: 65px; height: 65px; background: rgba(44, 62, 80, 0.7);
+            border: 2px solid #34495e; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            color: white; font-size: 24px; font-weight: bold;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            transition: background 0.1s, transform 0.1s;
+        }
+        .touch-btn:active {
+            background: rgba(41, 128, 185, 0.9);
+            transform: scale(0.95);
+        }
+
+        /* 항구 UI 모달 스타일 */
+        #port-ui {
+            display: none; position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(15, 20, 25, 0.95);
+            border: 2px solid #f39c12; border-radius: 10px;
+            padding: 25px 30px; width: 420px; max-width: 90%; color: #ecf0f1;
+            box-shadow: 0 0 30px rgba(0,0,0,0.8);
+            z-index: 100; box-sizing: border-box;
+            max-height: 90vh; overflow-y: auto;
+        }
+        #port-ui h2 { margin-top: 0; color: #f39c12; border-bottom: 1px solid #7f8c8d; padding-bottom: 10px; font-size: 22px; }
+        .port-section { margin-bottom: 20px; }
+        .market-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+        .market-table th, .market-table td { padding: 8px 4px; text-align: center; border-bottom: 1px solid #34495e; }
+        .btn { background: #2980b9; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; font-weight: bold;}
+        .btn:hover { background: #3498db; }
+        .btn:disabled { background: #7f8c8d; cursor: not-allowed; }
+        .btn-sell { background: #e67e22; }
+        .btn-sell:hover { background: #d35400; }
+        
+        .trade-controls { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        .trade-slider-wrap { display: flex; align-items: center; margin-bottom: 5px; width: 100%; justify-content: center; }
+        .trade-slider-wrap input { width: 60px; margin-right: 5px; cursor: pointer; }
+        .trade-slider-wrap span { width: 25px; text-align: right; font-weight: bold; font-size: 13px; color: #ecf0f1; }
+        .trade-btn-wrap { display: flex; gap: 5px; width: 100%; }
+        .trade-btn-wrap .btn { flex: 1; padding: 6px 0; font-size: 12px; }
+
+        /* 줌 조절 컨트롤 UI */
+        #zoom-controls {
+            position: absolute; right: 20px; top: 50%;
+            transform: translateY(-50%);
+            display: flex; flex-direction: column; gap: 15px;
+            z-index: 50;
+        }
+        .zoom-btn {
+            width: 50px; height: 50px; background: rgba(44, 62, 80, 0.8);
+            border: 2px solid #34495e; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            color: white; font-size: 28px; font-weight: bold;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            transition: background 0.1s, transform 0.1s;
+            cursor: pointer;
+        }
+        .zoom-btn:active {
+            background: rgba(41, 128, 185, 0.9);
+            transform: scale(0.95);
+        }
+
+        #interaction-hint {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -120px);
+            background: rgba(46, 204, 113, 0.95); padding: 12px 25px; border-radius: 25px;
+            font-weight: bold; color: #fff; display: none; cursor: pointer;
+            box-shadow: 0 0 20px rgba(46, 204, 113, 0.7); z-index: 60;
+            border: 2px solid #27ae60; font-size: 16px;
+            pointer-events: auto; 
+        }
+        #interaction-hint:active { background: #27ae60; transform: translate(-50%, -115px); }
+
+        /* 모바일 반응형 처리 */
+        @media (max-width: 768px) {
+            #mobile-controls { display: flex; }
+            #controls { display: none; }
+            #hud { padding: 10px; width: 200px; transform: scale(0.9); }
+            .hud-label { width: 45px; font-size: 12px; }
+            .hud-value { font-size: 12px; }
+            #interaction-hint { transform: translate(-50%, -80px); font-size: 14px; padding: 10px 20px; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="hud">
+        <div class="hud-row">
+            <span class="hud-label">Lv.<span id="level-val">1</span></span>
+            <div class="bar-container"><div id="exp-fill"></div></div>
+            <span id="exp-val" class="hud-value" style="width: 50px;">0.0%</span>
+        </div>
+        <div class="hud-row">
+            <span class="hud-label">내구도</span>
+            <div class="bar-container"><div id="health-fill"></div></div>
+            <span id="health-val" class="hud-value">100</span>
+        </div>
+        <div class="hud-row">
+            <span class="hud-label">보급품</span>
+            <div class="bar-container"><div id="supply-fill"></div></div>
+            <span id="supply-val" class="hud-value">100</span>
+        </div>
+        <div class="hud-row">
+            <span class="hud-label">속도</span>
+            <span id="speed-val" class="hud-value" style="width:auto; flex-grow:1; text-align:right;">0.0 kn</span>
+        </div>
+        <div id="warning-box"></div>
+    </div>
+
+    <div id="controls">
+        <span class="key">W/S</span> : 전진/감속 &nbsp;&nbsp;|&nbsp;&nbsp; 
+        <span class="key">A/D</span> : 조향 (이동 중 가능) &nbsp;&nbsp;|&nbsp;&nbsp;
+        <span class="key">E</span> 또는 <span class="key">클릭</span> : 항구 정박
+    </div>
+
+    <div id="mobile-controls">
+        <div class="touch-group">
+            <div class="touch-btn" id="btn-left">◀</div>
+            <div class="touch-btn" id="btn-right">▶</div>
+        </div>
+        <div class="touch-group">
+            <div class="touch-btn" id="btn-down" style="background: rgba(192, 57, 43, 0.7); border-color:#e74c3c;">▼</div>
+            <div class="touch-btn" id="btn-up" style="background: rgba(39, 174, 96, 0.7); border-color:#2ecc71;">▲</div>
+        </div>
+    </div>
+
+    <!-- 줌 조절 버튼 -->
+    <div id="zoom-controls">
+        <div class="zoom-btn" id="btn-zoom-in">+</div>
+        <div class="zoom-btn" id="btn-zoom-out">-</div>
+    </div>
+
+    <div id="interaction-hint">항구 정박하기 (터치)</div>
+
+    <!-- 항구 UI (모달) -->
+    <div id="port-ui">
+        <h2 id="port-name">항구 이름</h2>
+        
+        <div class="port-section">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 10px; align-items: center; flex-wrap: wrap; gap: 10px;">
+                <span style="font-size: 15px;">보유 금화: <strong id="player-gold" style="color:#f1c40f; font-size: 18px;">1000</strong> G</span>
+                <div>
+                    <button class="btn" id="btn-repair" onclick="repairShip()" style="background: #8e44ad; margin-right: 5px;">수리 (20G)</button>
+                    <button class="btn" id="btn-resupply" onclick="resupply()">보충 (10G)</button>
+                </div>
+            </div>
+            
+            <div style="background: #2c3e50; padding: 15px; border-radius: 5px;">
+                <label id="capacity-label" style="display: block; margin-bottom: 10px; font-weight: bold; font-size: 14px;">선박 적재량 분배 (총 100)</label>
+                <div style="display: flex; justify-content: space-between; font-size: 13px;">
+                    <span style="color:#f1c40f;">보급품: <span id="slider-supply-val">50</span></span>
+                    <span style="color:#3498db;">교역품: <span id="slider-cargo-val">50</span></span>
+                </div>
+                <input type="range" id="capacity-slider" min="10" max="90" value="50" style="width: 100%; margin-top: 10px;" oninput="updateCapacity(this.value)">
+                <div style="font-size: 12px; color: #bdc3c7; margin-top: 5px; display: flex; justify-content: space-between;">
+                    <span>*사용중인 화물칸: <strong id="used-cargo-val">0</strong></span>
+                </div>
+                <div id="slider-error" style="color: #e74c3c; font-size: 12px; font-weight: bold; height: 15px; text-align: center; margin-top: 5px;"></div>
+            </div>
+        </div>
+
+        <div class="port-section" style="overflow-x: auto;">
+            <h3 style="margin-bottom: 5px; font-size: 16px;">교역소 시장</h3>
+            <table class="market-table">
+                <thead>
+                    <tr>
+                        <th>품목</th>
+                        <th>시세</th>
+                        <th>보유량</th>
+                        <th>거래</th>
+                    </tr>
+                </thead>
+                <tbody id="market-body">
+                </tbody>
+            </table>
+        </div>
+
+        <div style="background: #34495e; padding: 15px; border-radius: 5px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+            <div style="flex-grow: 1;">
+                <div style="display: flex; gap: 10px;">
+                    <label style="cursor: pointer; font-size: 14px;"><input type="radio" name="sail_mode" value="manual" checked onchange="toggleAutoSailUI()"> 직접항해</label>
+                    <label style="cursor: pointer; font-size: 14px;"><input type="radio" name="sail_mode" value="auto" onchange="toggleAutoSailUI()"> 자동항해</label>
+                </div>
+                <select id="auto-sail-target-select" class="btn" style="display:none; width: 100%; margin-top: 10px; background: #2c3e50; border: 1px solid #7f8c8d; color: white;"></select>
+            </div>
+            <button class="btn" style="background: #c0392b; padding: 12px 20px; font-size: 15px; width: 100%;" onclick="attemptDepart()">출항하기</button>
+        </div>
+    </div>
+
+    <!-- 순수 SVG 렌더링 캔버스 -->
+    <svg id="game-svg">
+        <defs>
+            <pattern id="waves" width="300" height="300" patternUnits="userSpaceOnUse">
+                <path d="M 0 50 Q 75 20 150 50 T 300 50" fill="none" stroke="#e0f7fa" stroke-width="1.5" opacity="0.5">
+                    <animate attributeName="d" values="M 0 50 Q 75 20 150 50 T 300 50; M 0 50 Q 75 80 150 50 T 300 50; M 0 50 Q 75 20 150 50 T 300 50" dur="4s" repeatCount="indefinite"/>
+                </path>
+                <path d="M 0 200 Q 75 170 150 200 T 300 200" fill="none" stroke="#e0f7fa" stroke-width="1" opacity="0.3">
+                    <animate attributeName="d" values="M 0 200 Q 75 230 150 200 T 300 200; M 0 200 Q 75 170 150 200 T 300 200; M 0 200 Q 75 230 150 200 T 300 200" dur="5s" repeatCount="indefinite"/>
+                </path>
+            </pattern>
+            <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+                <feDropShadow dx="2" dy="5" stdDeviation="3" flood-color="#000" flood-opacity="0.3"/>
+            </filter>
+        </defs>
+
+        <g id="world-group">
+            <rect x="-6750" y="-6750" width="13500" height="13500" fill="url(#waves)" />
+            
+            <!-- 3x3 섹션 구분을 위한 가이드라인 (선택사항) -->
+            <path d="M -2250 -6750 L -2250 6750 M 2250 -6750 L 2250 6750" stroke="#f1c40f" stroke-width="4" stroke-dasharray="20,20" opacity="0.3"/>
+            <path d="M -6750 -2250 L 6750 -2250 M -6750 2250 L 6750 2250" stroke="#f1c40f" stroke-width="4" stroke-dasharray="20,20" opacity="0.3"/>
+
+            <g id="dynamic-world-layer"></g>
+        </g>
+
+        <g id="player-ship" filter="url(#shadow)">
+            <path id="wake-left" d="M -10,10 L -30,20" stroke="#ecf0f1" stroke-width="2" fill="none" opacity="0"/>
+            <path id="wake-right" d="M -10,-10 L -30,-20" stroke="#ecf0f1" stroke-width="2" fill="none" opacity="0"/>
+            <polygon points="25,0 -15,-12 -15,12" fill="#d35400" stroke="#ecf0f1" stroke-width="2" id="ship-hull"/>
+            <rect x="-5" y="-8" width="8" height="16" fill="#ecf0f1" stroke="#2c3e50" stroke-width="1.5" rx="2"/>
+        </g>
+    </svg>
+</div>
+
+<script>
+    const gameState = {
+        ship: {
+            x: 0,
+            y: 0,
+            angle: -90,
+            speed: 0,
+            maxSpeed: 6.0,
+            accel: 0.1,
+            friction: 0.98,
+            turnRate: 3.0,
+            health: 100,
+            maxHealth: 100,
+            supplies: 50,
+            maxSupplies: 50,
+            
+            level: 1,
+            exp: 0,
+            maxExp: 100,
+            
+            gold: 1000,
+            totalCapacity: 100,
+            cargoSpace: 50,
+            usedCargo: 0,
+            inventory: { spice: 0, silk: 0, wine: 0, cotton: 0, ivory: 0 },
+            avgPrice: { spice: 0, silk: 0, wine: 0, cotton: 0, ivory: 0 },
+            
+            autoTarget: null
+        },
+        keys: { w: false, a: false, s: false, d: false, e: false },
+        rules: {
+            supplyDropRate: 0.015,
+            healthDropRate: 0.003,
+            expPerDistance: 0.02,
+            expPerTrade: 5,
+            starveDamage: 0.1
+        },
+        ui: {
+            isPortOpen: false,
+            nearbyPort: null,
+            isGameOver: false
+        },
+        camera: {
+            zoom: 1.0,
+            minZoom: 0.04,
+            maxZoom: 2.5
+        }
+    };
+
+    const ITEM_NAMES = { wine: '와인', cotton: '면직물', silk: '비단', spice: '향신료', ivory: '상아' };
+    
+    // 팩트체크: 배의 크기가 40픽셀이므로 물리적 10픽셀 반경을 주면 뱃머리조차 보이지 않습니다.
+    // 긴장감을 극대화하면서도 플레이가 가능하도록 매우 좁은 최소 시야 크기를 설정했습니다.
+    const FOG_TILE_SIZE = 150; 
+    const WORLD_SIZE = 13500;
+    const HALF_WORLD = 6750;
+    const FOG_GRID = WORLD_SIZE / FOG_TILE_SIZE; // 90x90 = 8100 tiles
+
+    // 9개 정방형 구역 정의 (가운데가 1번)
+    const SECTIONS = {
+        1: { name: '중앙 해역',     xOffset: 0, yOffset: 0, color: '#81c784' },
+        2: { name: '북서풍 해역',   xOffset: -4500, yOffset: -4500, color: '#d4e157' },
+        3: { name: '북부 빙해',     xOffset: 0, yOffset: -4500, color: '#e0f7fa' },
+        4: { name: '북동풍 해역',   xOffset: 4500, yOffset: -4500, color: '#ffb74d' },
+        5: { name: '서부 군도',     xOffset: -4500, yOffset: 0, color: '#ce93d8' },
+        6: { name: '동부 무역로',   xOffset: 4500, yOffset: 0, color: '#a1887f' },
+        7: { name: '남서풍 해역',   xOffset: -4500, yOffset: 4500, color: '#f06292' },
+        8: { name: '남부 산호해',   xOffset: 0, yOffset: 4500, color: '#4dd0e1' },
+        9: { name: '남동풍 해역',   xOffset: 4500, yOffset: 4500, color: '#ba68c8' }
+    };
+
+    // 각 구역별 섬 이름 템플릿
+    const islandSuffixes = ['본도', '제2도', '제3도', '제4도'];
+    const sectionBaseNames = {
+        1: "여명", 2: "바람막이", 3: "얼음꽃", 4: "소용돌이",
+        5: "고요", 6: "황금모래", 7: "붉은바위", 8: "푸른산호", 9: "끝자락"
+    };
+
+    // 절차적 맵 생성 로직: 섹션당 3~4개 섬 동적 생성 (위치, 크기, 모양 완전 랜덤)
+    const CONTINENTS_BASE = [];
+    for (let sId = 1; sId <= 9; sId++) {
+        let numIslands = Math.floor(Math.random() * 2) + 3; // 3개 또는 4개
+        let generatedIslands = [];
+
+        for (let i = 0; i < numIslands; i++) {
+            let cx, cy, baseRadius;
+            let valid = false;
+            let attempts = 0;
+            
+            // 섬끼리 겹치지 않도록 안전 거리 확보
+            while (!valid && attempts < 20) {
+                cx = (Math.random() - 0.5) * 3300; // -1650 ~ 1650 사이 무작위 배치 (스케일업 반영)
+                cy = (Math.random() - 0.5) * 3300;
+                baseRadius = 200 + Math.random() * 300; // 200 ~ 500 크기 무작위 (스케일업 반영)
+                
+                valid = true;
+                for (let existing of generatedIslands) {
+                    let dist = Math.sqrt((cx - existing.cx)**2 + (cy - existing.cy)**2);
+                    if (dist < baseRadius + existing.baseRadius + 100) { // 충돌(겹침) 판정
+                        valid = false;
+                        break;
+                    }
+                }
+                attempts++;
+            }
+            
+            generatedIslands.push({cx, cy, baseRadius});
+            
+            let points = [];
+            let numPoints = 5 + Math.floor(Math.random() * 5); // 5~9각형으로 모양 랜덤
+            let angleOffset = Math.random() * Math.PI * 2;
+            
+            for(let p = 0; p < numPoints; p++) {
+                let angle = angleOffset + (p / numPoints) * Math.PI * 2 + (Math.random() * 0.4 - 0.2);
+                let radius = baseRadius * (0.6 + Math.random() * 0.6); // 찌그러진 다각형 생성
+                points.push([
+                    cx + Math.cos(angle) * radius,
+                    cy + Math.sin(angle) * radius
+                ]);
+            }
+            
+            CONTINENTS_BASE.push({
+                sectionId: sId,
+                islandName: `${sectionBaseNames[sId]} ${islandSuffixes[i]}`,
+                points: points,
+                localCx: cx,
+                localCy: cy,
+                isCapitalIsland: (sId === 1 && i === 0) 
+            });
+        }
+    }
+
+    const CONTINENTS = [];
+    const PORTS = [];
+    const itemKeys = Object.keys(ITEM_NAMES);
+
+    function initWorld() {
+        const layer = document.getElementById('dynamic-world-layer');
+        let svgContent = '';
+        let portCounter = 0;
+
+        const basePrices = { wine: 30, cotton: 40, silk: 100, spice: 120, ivory: 200 };
+
+        CONTINENTS_BASE.forEach(baseCont => {
+            const sec = SECTIONS[baseCont.sectionId];
+            
+            // 실제 절대 좌표로 변환
+            let actualPoints = baseCont.points.map(pt => [pt[0] + sec.xOffset, pt[1] + sec.yOffset]);
+            
+            let pathD = '';
+            let midpoints = [];
+            let collisionPoints = [];
+            
+            for (let i = 0; i < actualPoints.length; i++) {
+                let p1 = actualPoints[i];
+                let p2 = actualPoints[(i + 1) % actualPoints.length];
+                midpoints.push([(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2]);
+            }
+            
+            pathD += `M ${midpoints[0][0]},${midpoints[0][1]} `;
+            collisionPoints.push([midpoints[0][0], midpoints[0][1]]);
+            
+            const curveSegments = 5;
+            for (let i = 0; i < actualPoints.length; i++) {
+                let p0 = midpoints[i];
+                let p1 = actualPoints[(i + 1) % actualPoints.length];
+                let p2 = midpoints[(i + 1) % actualPoints.length];
+                
+                pathD += `Q ${p1[0]},${p1[1]} ${p2[0]},${p2[1]} `;
+                
+                for (let t = 1; t <= curveSegments; t++) {
+                    let tVal = t / curveSegments;
+                    let invT = 1 - tVal;
+                    let px = (invT * invT * p0[0]) + (2 * invT * tVal * p1[0]) + (tVal * tVal * p2[0]);
+                    let py = (invT * invT * p0[1]) + (2 * invT * tVal * p1[1]) + (tVal * tVal * p2[1]);
+                    collisionPoints.push([px, py]);
+                }
+            }
+            pathD += 'Z';
+            
+            CONTINENTS.push({
+                ...baseCont,
+                actualPoints: actualPoints,
+                collisionPoints: collisionPoints
+            });
+
+            // 섬의 실제 중심(절대 좌표) 계산
+            let islandCx = baseCont.localCx + sec.xOffset;
+            let islandCy = baseCont.localCy + sec.yOffset;
+
+            svgContent += `<path d="${pathD}" fill="${sec.color}" stroke="#5d4037" stroke-width="4" stroke-linejoin="round"/>`;
+            
+            // 한 섬에 항구는 무조건 1개 또는 2개 (랜덤 제한)
+            let maxPorts = Math.floor(Math.random() * 2) + 1;
+            
+            for(let i=0; i<maxPorts; i++) {
+                // 항구가 한 곳에 몰리지 않도록 가장자리를 분산시킴
+                let edgeIdx = Math.floor(i * (actualPoints.length / maxPorts)) % actualPoints.length;
+                let nextIdx = (edgeIdx + 1) % actualPoints.length;
+                let t = 0.5;
+                let px = actualPoints[edgeIdx][0] + (actualPoints[nextIdx][0] - actualPoints[edgeIdx][0]) * t;
+                let py = actualPoints[edgeIdx][1] + (actualPoints[nextIdx][1] - actualPoints[edgeIdx][1]) * t;
+                
+                // 수도 여부는 생성 로직에서 부여한 isCapitalIsland 플래그와 첫 번째 항구 조건으로 판별
+                let isCapital = (baseCont.isCapitalIsland && i === 0);
+                let type = portCounter % 2; 
+                let exports = type === 0 ? ['wine', 'cotton'] : ['silk', 'spice'];
+                let imports = type === 0 ? ['silk', 'spice'] : ['wine', 'cotton'];
+                
+                let prices = {};
+                itemKeys.forEach(k => {
+                    let base = basePrices[k];
+                    if (exports.includes(k)) prices[k] = Math.floor(base * (0.4 + Math.random() * 0.2));
+                    else if (imports.includes(k)) prices[k] = Math.floor(base * (1.5 + Math.random() * 0.3));
+                    else prices[k] = Math.floor(base * (0.8 + Math.random() * 0.4));
+                });
+
+                let sells = [];
+                let portName = '';
+                let portSvg = '';
+                let interactRadius = 0;
+
+                if (isCapital) {
+                    sells = [...itemKeys];
+                    portName = `수도 항구`;
+                    interactRadius = 50;
+                    portSvg = `
+                        <g transform="translate(${px}, ${py})">
+                            <circle cx="0" cy="0" r="35" fill="#f1c40f" stroke="#e67e22" stroke-width="3"/>
+                            <circle cx="0" cy="0" r="25" fill="none" stroke="#ecf0f1" stroke-width="2" stroke-dasharray="4,4"/>
+                            <text x="0" y="-45" fill="#f1c40f" text-anchor="middle" font-size="16" font-weight="bold" style="text-shadow: 0 0 5px rgba(0,0,0,0.8);">★ ${portName}</text>
+                        </g>
+                    `;
+                } else if (i === 0) { // 메인 항구
+                    sells = [...exports];
+                    let remaining = itemKeys.filter(k => !sells.includes(k));
+                    sells.push(remaining[Math.floor(Math.random() * remaining.length)]);
+                    
+                    portName = `무역 항구`;
+                    interactRadius = 40;
+                    portSvg = `
+                        <g transform="translate(${px}, ${py})">
+                            <circle cx="0" cy="0" r="25" fill="${type === 0 ? '#2980b9' : '#8e44ad'}" stroke="#ecf0f1" stroke-width="2"/>
+                            <circle cx="0" cy="0" r="15" fill="none" stroke="#ecf0f1" stroke-width="1" stroke-dasharray="3,3"/>
+                            <text x="0" y="-35" fill="#ecf0f1" text-anchor="middle" font-size="13" font-weight="bold">${portName}</text>
+                        </g>
+                    `;
+                } else { // 작은 어촌
+                    sells = [...exports];
+                    portName = `작은 어촌`;
+                    interactRadius = 30;
+                    portSvg = `
+                        <g transform="translate(${px}, ${py})">
+                            <rect x="-15" y="-15" width="30" height="30" rx="5" fill="${type === 0 ? '#2980b9' : '#8e44ad'}" stroke="#bdc3c7" stroke-width="2"/>
+                            <text x="0" y="-25" fill="#bdc3c7" text-anchor="middle" font-size="11">${portName}</text>
+                        </g>
+                    `;
+                }
+                
+                PORTS.push({
+                    id: `port_${portCounter}`,
+                    name: portName,
+                    isCapital: isCapital, // 수도 여부 식별자 추가
+                    sectionId: baseCont.sectionId,
+                    sectionName: sec.name,
+                    islandName: baseCont.islandName,
+                    islandCx: islandCx, // 스폰 방향 계산을 위해 섬 중심 좌표 저장
+                    islandCy: islandCy,
+                    visited: false,
+                    x: px, y: py, radius: interactRadius,
+                    sells: sells,
+                    prices: prices
+                });
+
+                svgContent += portSvg;
+                portCounter++;
+            }
+        });
+
+        // 좁은 시야를 적용할 Fog of War 생성
+        svgContent += `<g id="fog-layer">`;
+        for(let x=0; x<FOG_GRID; x++) {
+            for(let y=0; y<FOG_GRID; y++) {
+                svgContent += `<rect id="fog_${x}_${y}" x="${-HALF_WORLD + x*FOG_TILE_SIZE}" y="${-HALF_WORLD + y*FOG_TILE_SIZE}" width="${FOG_TILE_SIZE+2}" height="${FOG_TILE_SIZE+2}" fill="#050a15" opacity="0.85" style="transition: opacity 1.0s ease;"/>`;
+            }
+        }
+        svgContent += `</g>`;
+
+        layer.innerHTML = svgContent;
+    }
+
+    const wakeLeft = document.getElementById('wake-left');
+    const wakeRight = document.getElementById('wake-right');
+
+    // --- PC 키보드 이벤트 ---
+    window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (gameState.keys.hasOwnProperty(k)) gameState.keys[k] = true;
+    });
+
+    window.addEventListener('keyup', (e) => {
+        const k = e.key.toLowerCase();
+        if (gameState.keys.hasOwnProperty(k)) gameState.keys[k] = false;
+
+        if (k === 'e' && gameState.ui.nearbyPort && !gameState.ui.isPortOpen) {
+            openPort(gameState.ui.nearbyPort);
+        }
+    });
+
+    // --- 모바일 가상 조이패드 터치 이벤트 ---
+    const bindTouchControl = (btnId, keyName) => {
+        const btn = document.getElementById(btnId);
+        if (!btn) return;
+        
+        btn.addEventListener('touchstart', (e) => {
+            e.preventDefault(); 
+            gameState.keys[keyName] = true;
+        }, {passive: false});
+        
+        btn.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            gameState.keys[keyName] = false;
+        }, {passive: false});
+
+        btn.addEventListener('touchcancel', (e) => {
+            e.preventDefault();
+            gameState.keys[keyName] = false;
+        }, {passive: false});
+    };
+
+    bindTouchControl('btn-up', 'w');
+    bindTouchControl('btn-down', 's');
+    bindTouchControl('btn-left', 'a');
+    bindTouchControl('btn-right', 'd');
+
+    const interactionHint = document.getElementById('interaction-hint');
+    const triggerInteraction = (e) => {
+        e.preventDefault();
+        if (gameState.ui.nearbyPort && !gameState.ui.isPortOpen) {
+            openPort(gameState.ui.nearbyPort);
+        }
+    };
+    interactionHint.addEventListener('click', triggerInteraction);
+    interactionHint.addEventListener('touchstart', triggerInteraction, {passive: false});
+
+    // --- 줌 컨트롤 로직 ---
+    const handleZoomIn = (e) => {
+        if(e) e.preventDefault();
+        gameState.camera.zoom = Math.min(gameState.camera.maxZoom, gameState.camera.zoom * 1.3);
+    };
+    const handleZoomOut = (e) => {
+        if(e) e.preventDefault();
+        gameState.camera.zoom = Math.max(gameState.camera.minZoom, gameState.camera.zoom / 1.3);
+    };
+
+    document.getElementById('btn-zoom-in').addEventListener('click', handleZoomIn);
+    document.getElementById('btn-zoom-in').addEventListener('touchstart', handleZoomIn, {passive: false});
+    document.getElementById('btn-zoom-out').addEventListener('click', handleZoomOut);
+    document.getElementById('btn-zoom-out').addEventListener('touchstart', handleZoomOut, {passive: false});
+
+    window.addEventListener('wheel', (e) => {
+        if (e.deltaY < 0) {
+            handleZoomIn();
+        } else {
+            handleZoomOut();
+        }
+    });
+
+    function gameLoop() {
+        if (gameState.ui.isGameOver) return; 
+
+        if (!gameState.ui.isPortOpen) {
+            updatePhysics();
+            checkPorts();
+        }
+        updateCameraAndRendering();
+        updateUI();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function checkPorts() {
+        const s = gameState.ship;
+        let foundPort = null;
+        
+        for (let p of PORTS) {
+            const dist = Math.sqrt(Math.pow(s.x - p.x, 2) + Math.pow(s.y - p.y, 2));
+            if (dist < p.radius + 40) {
+                foundPort = p;
+                break;
+            }
+        }
+        
+        gameState.ui.nearbyPort = foundPort;
+        interactionHint.style.display = foundPort && !gameState.ui.isPortOpen ? 'block' : 'none';
+    }
+
+    function gainExp(amount) {
+        const s = gameState.ship;
+        const warningBox = document.getElementById('warning-box');
+        if (s.level >= 99) return;
+
+        s.exp += amount;
+        
+        while (s.exp >= s.maxExp && s.level < 99) {
+            s.exp -= s.maxExp;
+            s.level++;
+            s.totalCapacity += 5;
+            s.cargoSpace += 5;
+            s.maxExp = Math.floor(100 * Math.pow(s.level, 1.5));
+            
+            warningBox.style.color = '#2ecc71';
+            warningBox.innerText = `레벨 업! Lv.${s.level} 달성! (총 적재량 +5 증가)`;
+            setTimeout(() => { 
+                if(warningBox.innerText.includes("레벨 업")) {
+                    warningBox.innerText = ""; 
+                    warningBox.style.color = ''; 
+                }
+            }, 4000);
+        }
+
+        if (s.level >= 99) {
+            s.level = 99;
+            s.exp = s.maxExp;
+        }
+    }
+
+    function openPort(port) {
+        gameState.ui.isPortOpen = true;
+        gameState.ship.speed = 0; 
+        gameState.ship.autoTarget = null; 
+        interactionHint.style.display = 'none';
+        
+        port.visited = true; 
+        
+        document.getElementById('port-name').innerText = port.islandName + " - " + port.name;
+        document.querySelector('input[name="sail_mode"][value="manual"]').checked = true; 
+        toggleAutoSailUI();
+        
+        document.getElementById('port-ui').style.display = 'block';
+        refreshPortUI();
+    }
+
+    function closePort() {
+        gameState.ui.isPortOpen = false;
+        document.getElementById('port-ui').style.display = 'none';
+    }
+
+    function toggleAutoSailUI() {
+        const mode = document.querySelector('input[name="sail_mode"]:checked').value;
+        const selectBox = document.getElementById('auto-sail-target-select');
+        
+        if (mode === 'auto') {
+            selectBox.style.display = 'block';
+            selectBox.innerHTML = '';
+            
+            const visitedPorts = PORTS.filter(p => p.visited && p.id !== gameState.ui.nearbyPort.id);
+            if (visitedPorts.length === 0) {
+                selectBox.innerHTML = '<option value="">방문했던 다른 항구가 없습니다</option>';
+            } else {
+                visitedPorts.forEach(p => {
+                    // [섹션명] [섬이름]의 [항구명] 포맷으로 출력
+                    selectBox.innerHTML += `<option value="${p.id}">[${p.sectionName}] ${p.islandName}의 ${p.name}</option>`;
+                });
+            }
+        } else {
+            selectBox.style.display = 'none';
+        }
+    }
+
+    function attemptDepart() {
+        const mode = document.querySelector('input[name="sail_mode"]:checked').value;
+        if (mode === 'auto') {
+            const targetId = document.getElementById('auto-sail-target-select').value;
+            if (!targetId) {
+                document.getElementById('slider-error').innerText = "이동할 목적지를 선택해주세요.";
+                setTimeout(() => document.getElementById('slider-error').innerText = "", 2500);
+                return;
+            }
+            
+            const targetPort = PORTS.find(p => p.id === targetId);
+            const s = gameState.ship;
+            
+            let dx = targetPort.x - s.x;
+            let dy = targetPort.y - s.y;
+            if (dx > HALF_WORLD) dx -= WORLD_SIZE; else if (dx < -HALF_WORLD) dx += WORLD_SIZE;
+            if (dy > HALF_WORLD) dy -= WORLD_SIZE; else if (dy < -HALF_WORLD) dy += WORLD_SIZE;
+            
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            const reqSupply = dist * gameState.rules.supplyDropRate;
+            
+            if (s.supplies < reqSupply) {
+                document.getElementById('slider-error').innerText = `보급품 부족! 자동항해를 위해 최소 ${reqSupply.toFixed(1)} 필요합니다.`;
+                setTimeout(() => document.getElementById('slider-error').innerText = "", 4000);
+                return; 
+            }
+            
+            s.autoTarget = targetPort; 
+        } else {
+            gameState.ship.autoTarget = null;
+        }
+        closePort();
+    }
+
+    function refreshPortUI() {
+        const s = gameState.ship;
+        const p = gameState.ui.nearbyPort;
+        
+        document.getElementById('player-gold').innerText = s.gold;
+        
+        document.getElementById('capacity-label').innerText = `선박 적재량 분배 (총 ${s.totalCapacity})`;
+        const capacitySlider = document.getElementById('capacity-slider');
+        capacitySlider.max = s.totalCapacity - 10; 
+        
+        document.getElementById('slider-supply-val').innerText = s.maxSupplies;
+        document.getElementById('slider-cargo-val').innerText = s.cargoSpace;
+        document.getElementById('used-cargo-val').innerText = s.usedCargo;
+        capacitySlider.value = s.maxSupplies;
+
+        const marketBody = document.getElementById('market-body');
+        marketBody.innerHTML = '';
+        for (const itemKey of Object.keys(ITEM_NAMES)) {
+            const myQty = s.inventory[itemKey] || 0;
+            const myAvgPrice = s.avgPrice[itemKey] || 0; 
+            const basePrice = p.prices[itemKey];
+            const isSellingHere = p.sells.includes(itemKey);
+            
+            const sellPrice = Math.floor(basePrice * 0.8);
+            
+            const buyPriceStr = isSellingHere ? `<span style="color:#c0392b">${basePrice}</span> G` : '<span style="color:#7f8c8d; font-size:11px;">불가</span>';
+            const sellPriceStr = `<span style="color:#27ae60">${sellPrice}</span> G`;
+            
+            const maxBuy = isSellingHere ? Math.min(s.cargoSpace - s.usedCargo, Math.floor(s.gold / basePrice)) : 0;
+            const maxSell = myQty;
+            const maxTrade = Math.max(1, maxBuy, maxSell); 
+            
+            const canBuy = maxBuy > 0;
+            const canSell = maxSell > 0;
+            
+            let qtyStr = `<strong style="color:#3498db">${myQty}</strong>`;
+            if (myQty > 0) {
+                const profit = sellPrice - myAvgPrice; 
+                const profitColor = profit > 0 ? '#2ecc71' : (profit < 0 ? '#e74c3c' : '#bdc3c7');
+                const profitSign = profit > 0 ? '+' : '';
+                qtyStr += `<br><span style="font-size:11px; color:#bdc3c7;">단가: <span style="color:#f1c40f">${myAvgPrice}</span>G</span>`;
+                qtyStr += `<br><span style="font-size:11px; color:${profitColor}; font-weight:bold;">차익: ${profitSign}${profit}G</span>`;
+            }
+            
+            if (myQty > 0 || isSellingHere) {
+                marketBody.innerHTML += `
+                    <tr>
+                        <td style="font-weight:bold;">${ITEM_NAMES[itemKey]}</td>
+                        <td style="font-size: 13px;">구: ${buyPriceStr}<br>판: ${sellPriceStr}</td>
+                        <td style="line-height: 1.4; font-size: 13px;">${qtyStr}</td>
+                        <td class="trade-controls">
+                            <div class="trade-slider-wrap">
+                                <input type="range" id="slider-${itemKey}" min="1" max="${maxTrade}" value="1" oninput="document.getElementById('val-${itemKey}').innerText = this.value">
+                                <span id="val-${itemKey}">1</span>
+                            </div>
+                            <div class="trade-btn-wrap">
+                                <button class="btn" onclick="buyItem('${itemKey}')" ${!canBuy ? 'disabled' : ''}>구매</button>
+                                <button class="btn btn-sell" onclick="sellItem('${itemKey}')" ${!canSell ? 'disabled' : ''}>판매</button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }
+        }
+    }
+
+    function buyItem(itemKey) {
+        const s = gameState.ship;
+        const price = gameState.ui.nearbyPort.prices[itemKey];
+        const sliderVal = parseInt(document.getElementById(`slider-${itemKey}`).value);
+        
+        const maxBuy = Math.min(s.cargoSpace - s.usedCargo, Math.floor(s.gold / price));
+        const actualQty = Math.min(sliderVal, maxBuy);
+        
+        if (actualQty > 0) {
+            const currentQty = s.inventory[itemKey] || 0;
+            const currentAvg = s.avgPrice[itemKey] || 0;
+            s.avgPrice[itemKey] = Math.round(((currentQty * currentAvg) + (price * actualQty)) / (currentQty + actualQty));
+            
+            s.gold -= (price * actualQty);
+            s.inventory[itemKey] = currentQty + actualQty;
+            s.usedCargo += actualQty;
+            
+            gainExp(gameState.rules.expPerTrade * actualQty); 
+            refreshPortUI();
+        }
+    }
+
+    function sellItem(itemKey) {
+        const s = gameState.ship;
+        const basePrice = gameState.ui.nearbyPort.prices[itemKey];
+        const sellPrice = Math.floor(basePrice * 0.8);
+        const sliderVal = parseInt(document.getElementById(`slider-${itemKey}`).value);
+        
+        const currentQty = s.inventory[itemKey] || 0;
+        const actualQty = Math.min(sliderVal, currentQty);
+        
+        if (actualQty > 0) {
+            s.gold += (sellPrice * actualQty);
+            s.inventory[itemKey] -= actualQty;
+            s.usedCargo -= actualQty;
+            
+            if (s.inventory[itemKey] === 0) {
+                s.avgPrice[itemKey] = 0;
+            }
+            
+            gainExp(gameState.rules.expPerTrade * actualQty); 
+            refreshPortUI();
+        }
+    }
+
+    function resupply() {
+        const s = gameState.ship;
+        if (s.gold >= 10 && s.supplies < s.maxSupplies) {
+            s.gold -= 10;
+            s.supplies = s.maxSupplies;
+            refreshPortUI();
+        }
+    }
+
+    function repairShip() {
+        const s = gameState.ship;
+        if (s.gold >= 20 && s.health < s.maxHealth) {
+            s.gold -= 20;
+            s.health = s.maxHealth;
+            refreshPortUI();
+        }
+    }
+
+    function updateCapacity(supplyValue) {
+        const s = gameState.ship;
+        const newSupplyMax = parseInt(supplyValue);
+        const newCargoSpace = s.totalCapacity - newSupplyMax; 
+        const errorDiv = document.getElementById('slider-error');
+        
+        if (s.usedCargo > newCargoSpace) {
+            document.getElementById('capacity-slider').value = s.maxSupplies; 
+            errorDiv.innerText = "교역품 공간이 부족합니다! 먼저 판매하세요.";
+            setTimeout(() => errorDiv.innerText = "", 2500);
+            return;
+        }
+        
+        errorDiv.innerText = "";
+        s.maxSupplies = newSupplyMax;
+        s.cargoSpace = newCargoSpace;
+        
+        if (s.supplies > s.maxSupplies) s.supplies = s.maxSupplies;
+        
+        refreshPortUI();
+    }
+
+    function isInsideLand(tx, ty) {
+        let inside = false;
+        for (let c of CONTINENTS) {
+            let vs = c.collisionPoints; 
+            for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+                let xi = vs[i][0], yi = vs[i][1];
+                let xj = vs[j][0], yj = vs[j][1];
+                let intersect = ((yi > ty) != (yj > ty)) && (tx < (xj - xi) * (ty - yi) / (yj - yi) + xi);
+                if (intersect) inside = !inside;
+            }
+            if (inside) return true; 
+        }
+        return false;
+    }
+
+    function getSafeAutoAngle(startX, startY, targetAngle, maxDist) {
+        for (let offset = 0; offset <= 120; offset += 15) {
+            for (let sign of [1, -1]) {
+                if (offset === 0 && sign === -1) continue; 
+                let testAngle = targetAngle + (offset * sign);
+                let rad = testAngle * (Math.PI / 180);
+                let isSafe = true;
+
+                let checkLimit = Math.min(250, maxDist - 40);
+                if (checkLimit < 10) return testAngle; 
+
+                for (let stepDist = 20; stepDist <= checkLimit; stepDist += 20) {
+                    let tx = startX + Math.cos(rad) * stepDist;
+                    let ty = startY + Math.sin(rad) * stepDist;
+                    
+                    if (tx > HALF_WORLD) tx -= WORLD_SIZE; else if (tx < -HALF_WORLD) tx += WORLD_SIZE;
+                    if (ty > HALF_WORLD) ty -= WORLD_SIZE; else if (ty < -HALF_WORLD) ty += WORLD_SIZE;
+
+                    if (isInsideLand(tx, ty)) {
+                        isSafe = false;
+                        break; 
+                    }
+                }
+                
+                if (isSafe) {
+                    if (offset > 0) return testAngle + (15 * sign);
+                    return testAngle;
+                }
+            }
+        }
+        return targetAngle; 
+    }
+
+    function updatePhysics() {
+        const s = gameState.ship;
+        const warningBox = document.getElementById('warning-box');
+
+        if (s.autoTarget) {
+            if(gameState.keys.w || gameState.keys.a || gameState.keys.s || gameState.keys.d) {
+                s.autoTarget = null;
+                warningBox.innerText = "수동 조작으로 인해 자동항해가 취소되었습니다.";
+                setTimeout(() => { if(warningBox.innerText.includes("취소")) warningBox.innerText = ""; }, 2000);
+            } else {
+                let dx = s.autoTarget.x - s.x;
+                let dy = s.autoTarget.y - s.y;
+                if (dx > HALF_WORLD) dx -= WORLD_SIZE; else if (dx < -HALF_WORLD) dx += WORLD_SIZE;
+                if (dy > HALF_WORLD) dy -= WORLD_SIZE; else if (dy < -HALF_WORLD) dy += WORLD_SIZE;
+                
+                const dist = Math.sqrt(dx*dx + dy*dy);
+                
+                if (dist < 40) {
+                    s.speed = 0;
+                } else {
+                    let directRad = Math.atan2(dy, dx);
+                    let directAngle = directRad * (180 / Math.PI);
+                    
+                    let safeAngle = getSafeAutoAngle(s.x, s.y, directAngle, dist);
+                    let angleDiff = safeAngle - s.angle;
+                    
+                    while (angleDiff <= -180) angleDiff += 360;
+                    while (angleDiff > 180) angleDiff -= 360;
+                    
+                    if (Math.abs(angleDiff) > s.turnRate) {
+                        s.angle += (angleDiff > 0 ? s.turnRate : -s.turnRate);
+                    } else {
+                        s.angle = safeAngle; 
+                    }
+                    
+                    if (s.speed < s.maxSpeed) s.speed += s.accel;
+                }
+            }
+        }
+
+        if (gameState.keys.w) s.speed += s.accel;
+        if (gameState.keys.s) s.speed -= s.accel * 0.7; 
+
+        s.speed *= s.friction;
+
+        let turnDirection = s.speed < -0.1 ? -1 : 1; 
+        if (gameState.keys.a) s.angle -= s.turnRate * turnDirection;
+        if (gameState.keys.d) s.angle += s.turnRate * turnDirection;
+
+        let currentMaxSpeed = s.maxSpeed;
+        let isCritical = false;
+
+        // 보급품 고갈 처리
+        if (s.supplies <= 0) {
+            s.supplies = 0;
+            s.health -= gameState.rules.starveDamage; 
+        }
+
+        // 내구도 고갈 처리
+        if (s.health <= 0) {
+            s.health = 0;
+        }
+
+        // 패널티 적용: 내구도나 보급품이 0이면 최고 속도가 30%로 강제 제한됨 (게임 오버 방지)
+        if (s.supplies <= 0 || s.health <= 0) {
+            isCritical = true;
+            currentMaxSpeed = s.maxSpeed * 0.3; 
+            warningBox.innerText = "보급품 또는 내구도 고갈! (속도 30% 제한)";
+        } else if (warningBox.innerText.includes("고갈!")) {
+            warningBox.innerText = "";
+        }
+
+        s.speed = Math.max(-currentMaxSpeed / 2, Math.min(currentMaxSpeed, s.speed));
+
+        if (Math.abs(s.speed) < 0.05) s.speed = 0;
+
+        const rad = s.angle * (Math.PI / 180);
+        const dx = Math.cos(rad) * s.speed;
+        const dy = Math.sin(rad) * s.speed;
+
+        let targetX = s.x + dx;
+        let targetY = s.y + dy;
+
+        if (targetX > HALF_WORLD) targetX -= WORLD_SIZE;
+        else if (targetX < -HALF_WORLD) targetX += WORLD_SIZE;
+        if (targetY > HALF_WORLD) targetY -= WORLD_SIZE;
+        else if (targetY < -HALF_WORLD) targetY += WORLD_SIZE;
+
+        if (isInsideLand(targetX, targetY)) {
+            s.speed *= -0.5; 
+            warningBox.innerText = "경고: 육지로 진입할 수 없습니다!";
+            setTimeout(() => { if(warningBox.innerText.includes("육지")) warningBox.innerText = ""; }, 1500);
+            return; 
+        }
+
+        s.x = targetX;
+        s.y = targetY;
+
+        if (Math.abs(s.speed) > 0) {
+            const distanceMoved = Math.sqrt(dx * dx + dy * dy);
+            if (s.supplies > 0) s.supplies -= distanceMoved * gameState.rules.supplyDropRate;
+            if (s.health > 0) s.health -= distanceMoved * gameState.rules.healthDropRate;
+            
+            gainExp(distanceMoved * gameState.rules.expPerDistance); 
+        }
+
+        const hullEl = document.getElementById('ship-hull');
+        // 체력 상태에 따라 배 색상 변경 (경고)
+        if (s.health <= 0) {
+            hullEl.setAttribute('fill', '#7f8c8d'); // 난파 상태 (회색)
+        } else {
+            hullEl.setAttribute('fill', '#d35400'); // 정상 (주황색)
+        }
+    }
+
+    function updateCameraAndRendering() {
+        const s = gameState.ship;
+        const z = gameState.camera.zoom;
+        const cx = window.innerWidth / 2;
+        const cy = window.innerHeight / 2;
+        const svgShip = document.getElementById('player-ship');
+        const svgWorld = document.getElementById('world-group');
+
+        svgShip.setAttribute('transform', `translate(${cx}, ${cy}) scale(${z}) rotate(${s.angle})`);
+        svgWorld.setAttribute('transform', `translate(${cx}, ${cy}) scale(${z}) translate(${-s.x}, ${-s.y})`);
+
+        // Fog of War 최소 시야 확보 로직
+        let tx = Math.floor((s.x + HALF_WORLD) / FOG_TILE_SIZE);
+        let ty = Math.floor((s.y + HALF_WORLD) / FOG_TILE_SIZE);
+        
+        // 배 주변 1~2타일(매우 좁은 반경)만 밝힘
+        for (let i = -1; i <= 1; i++) {
+            for (let j = -1; j <= 1; j++) {
+                let nx = tx + i;
+                let ny = ty + j;
+                if (nx >= 0 && nx < FOG_GRID && ny >= 0 && ny < FOG_GRID) {
+                    let fogEl = document.getElementById(`fog_${nx}_${ny}`);
+                    if (fogEl && fogEl.getAttribute('opacity') !== "0") {
+                        fogEl.setAttribute('opacity', "0");
+                    }
+                }
+            }
+        }
+
+        const wakeOpacity = Math.min(Math.abs(s.speed) / s.maxSpeed, 0.8);
+        document.getElementById('wake-left').setAttribute('opacity', wakeOpacity);
+        document.getElementById('wake-right').setAttribute('opacity', wakeOpacity);
+    }
+
+    function updateUI() {
+        const s = gameState.ship;
+        
+        document.getElementById('level-val').innerText = s.level; 
+        document.getElementById('health-val').innerText = Math.max(0, s.health).toFixed(1);
+        document.getElementById('supply-val').innerText = Math.max(0, s.supplies).toFixed(1);
+        
+        const knotSpeed = (Math.abs(s.speed) * 2).toFixed(1);
+        document.getElementById('speed-val').innerText = `${knotSpeed} kn`;
+
+        const expPercent = (s.exp / s.maxExp) * 100; 
+        const hpPercent = (s.health / s.maxHealth) * 100;
+        const supPercent = (s.supplies / s.maxSupplies) * 100;
+
+        document.getElementById('exp-fill').style.width = `${expPercent}%`; 
+        document.getElementById('exp-val').innerText = `${expPercent.toFixed(1)}%`;
+        
+        document.getElementById('health-fill').style.width = `${hpPercent}%`;
+        const supplyFill = document.getElementById('supply-fill');
+        supplyFill.style.width = `${supPercent}%`;
+
+        if (supPercent < 20) supplyFill.style.backgroundColor = '#e74c3c';
+        else if (supPercent < 50) supplyFill.style.backgroundColor = '#e67e22';
+        else supplyFill.style.backgroundColor = '#f1c40f';
+    }
+
+    initWorld();
+
+    // 시작 지점을 '수도 항구'로 강제 지정
+    const startingCapital = PORTS.find(p => p.isCapital === true);
+    if (startingCapital) {
+        // 섬 중심에서 항구 방향으로 향하는 정확한 바깥쪽 벡터 계산
+        let dx = startingCapital.x - startingCapital.islandCx;
+        let dy = startingCapital.y - startingCapital.islandCy;
+        let len = Math.sqrt(dx * dx + dy * dy);
+        
+        // 방향을 정규화
+        let nx = dx / len;
+        let ny = dy / len;
+        
+        // 항구 기준 밖(바다 방향)으로 120픽셀 띄워서 스폰
+        gameState.ship.x = startingCapital.x + nx * 120;
+        gameState.ship.y = startingCapital.y + ny * 120; 
+        
+        // 뱃머리가 자연스럽게 바다 쪽을 바라보도록 각도 계산
+        gameState.ship.angle = Math.atan2(ny, nx) * (180 / Math.PI); 
+
+        // 팩트체크: 아주 복잡하게 찌그러진 섬의 경우 120픽셀 밖도 육지일 수 있음. 
+        // 완벽하게 바다에 뜰 때까지 바깥으로 밀어내는 이중 안전장치(Failsafe) 가동
+        let failsafe = 0;
+        while(isInsideLand(gameState.ship.x, gameState.ship.y) && failsafe < 30) {
+            gameState.ship.x += nx * 20;
+            gameState.ship.y += ny * 20;
+            failsafe++;
+        }
+    }
+
+    // 모바일 기기(화면 폭 768px 이하)인 경우 기본 줌을 낮춰 넓게 보이게 설정
+    if (window.innerWidth <= 768) {
+        gameState.camera.zoom = 0.5;
+    }
+
+    gameLoop();
+    window.addEventListener('resize', updateCameraAndRendering);
+
+</script>
+</body>
+</html>
